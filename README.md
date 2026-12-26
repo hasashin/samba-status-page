@@ -18,6 +18,19 @@ A read-only, server-rendered status page for Samba shares. It reads Samba's effe
 
 To permit trusted-LAN access, set `HOST` to the NAS/LXC's private LAN address and restrict the port with the host/LXC firewall. Do not bind to a public interface or expose this unauthenticated dashboard to the internet. Alternatively, keep the app on loopback behind a reverse proxy that enforces network restrictions. Configure a TLS-terminating reverse proxy if traffic crosses untrusted networks.
 
+## Nginx HTTPS reverse proxy
+
+The app serves both its HTML and `/assets/styles.css`. Proxy the entire site to Node; do not use an Nginx `root`/`try_files` rule for `/assets/` unless you have separately copied the public files to that document root. The prior HTTPS asset 404 is consistent with Nginx serving the HTML from a different root/upstream than the stylesheet.
+
+An example server block is in [`docs/nginx-world-disk.conf.example`](docs/nginx-world-disk.conf.example). It assumes Nginx and Node run in the same container, Node listens on `127.0.0.1:3000`, and TLS certificates are managed for `world.hazak.us`.
+
+1. Keep Node bound to loopback (`HOST=127.0.0.1`) and make sure `.env` sets `SMB_HOSTNAME` to the NAS address clients use for SMB.
+2. Copy/adapt the example into the Nginx site configuration. Replace the certificate paths if needed and add an `allow <your-trusted-LAN-CIDR>;` directive inside `location /`, above `deny all;`. The sample denies all except loopback until this is done; do not remove the deny rule or expose this unauthenticated dashboard publicly.
+3. Ensure the container firewall permits HTTPS only from the trusted LAN as another access boundary. Do not expose port 3000 externally; Nginx should be the only public-facing listener for this app.
+4. Validate and reload Nginx using your distribution's normal service procedure. Check the homepage and `/assets/styles.css` over HTTPS; both should return 200. The stylesheet should be `text/css`, not an Nginx 404 page.
+
+The proxy block forwards all paths, including `/assets/styles.css`, to the same Node upstream. It passes the original host and forwarded scheme/client headers and disables proxy buffering/caching for the status snapshot. If TLS terminates at Nginx in the same container, no Node TLS configuration is needed.
+
 ## What the page reports
 
 - Share names and the configured Samba `valid users`, `invalid users`, `read list`, `write list`, and `admin users` rules. These are configuration directives, not a computed effective-access list; filesystem ACLs, group membership, and identity mapping can further affect access.
