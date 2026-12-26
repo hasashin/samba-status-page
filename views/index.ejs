@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="refresh" content="<%= refreshSeconds %>">
+  <title>World Disk · NAS status</title>
+  <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+  <div class="page-shell">
+    <header class="topbar">
+      <a class="brand" href="/" aria-label="World Disk home"><span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span><span>world<span class="brand-light">disk</span></span></a>
+      <div class="topbar-meta"><span class="live-dot"></span><span>NAS SYSTEMS</span><span class="meta-separator">/</span><span>READ ONLY</span></div>
+    </header>
+
+    <main>
+      <section class="hero">
+        <div class="hero-copy">
+          <span class="eyebrow"><span class="eyebrow-line"></span> STORAGE OVERVIEW</span>
+          <h1>Your files,<br><em>at a glance.</em></h1>
+          <p class="hero-description">A live view of shared storage, connection details, and capacity across your NAS.</p>
+        </div>
+        <div class="hero-side">
+          <div class="server-card">
+            <div class="server-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01M11 7.5h6M11 16.5h6"/></svg></div>
+            <div><span class="card-label">SMB SERVER</span><strong><%= status.smbHostname || 'Address not configured' %></strong></div>
+            <span class="server-status"><span class="live-dot"></span> MONITORING</span>
+          </div>
+          <div class="snapshot"><span>LAST CHECK</span><strong><%= new Date(status.collectedAt).toLocaleString() %></strong><span class="snapshot-note">Auto-refreshes every <%= refreshSeconds %> seconds</span></div>
+        </div>
+      </section>
+
+      <% if (!status.samba.available) { %>
+        <section class="notice notice-error"><span class="notice-icon">!</span><div><strong>Samba configuration unavailable</strong><p><%= status.samba.message %> Verify that testparm is installed and accessible to this service.</p></div></section>
+      <% } %>
+
+      <section class="section-heading"><div><span class="eyebrow">YOUR STORAGE</span><h2>Shared volumes <span class="count"><%= status.shares.length.toString().padStart(2, '0') %></span></h2></div><div class="section-caption"><span class="legend-dot"></span> CAPACITY MONITORED</div></section>
+
+      <% if (status.shares.length === 0) { %>
+        <section class="empty-state compact"><div class="empty-symbol" aria-hidden="true">↗</div><h3>No file shares found</h3><p>Shares with a configured filesystem path will appear here after Samba configuration is available.</p></section>
+      <% } else { %>
+        <div class="share-list">
+          <% status.shares.forEach((share, index) => { const usage = share.filesystem.available ? share.filesystem : null; const percent = usage ? formatPercent(usage.usedBytes, usage.totalBytes) : null; const links = connectionStrings(status.smbHostname, share.name); %>
+            <article class="share-card">
+              <div class="share-main">
+                <div class="share-title-row"><span class="share-index"><%= String(index + 1).padStart(2, '0') %></span><h3><%= share.name %></h3><span class="share-chip"><span class="chip-dot"></span> SMB SHARE</span></div>
+                <div class="share-flags">
+                  <span class="flag <%= share.readOnly === 'yes' ? 'flag-warn' : '' %>"><span class="flag-icon"><%= share.readOnly === 'yes' ? '◉' : '↔' %></span><%= share.readOnly === 'yes' ? 'Read only' : share.readOnly === 'no' ? 'Read / write' : 'Access mode unspecified' %></span>
+                  <span class="flag"><span class="flag-icon"><%= share.browseable === 'no' ? '◌' : '◎' %></span><%= share.browseable === 'no' ? 'Hidden from browse' : share.browseable === 'yes' ? 'Browseable' : 'Browse setting unspecified' %></span>
+                  <% if (share.guestOk === 'yes') { %><span class="flag flag-warn"><span class="flag-icon">!</span>Guest access enabled</span><% } %>
+                </div>
+                <div class="connection-block">
+                  <div class="subsection-label">CONNECT TO THIS SHARE <span class="subsection-line"></span></div>
+                  <% if (links) { %>
+                    <div class="connection-grid"><div class="connection-item"><span class="platform-icon windows">⊞</span><div><span>WINDOWS</span><code><%= links.windows %></code></div></div><div class="connection-item"><span class="platform-icon apple">⌘</span><div><span>MACOS</span><code><%= links.macos %></code></div></div><div class="connection-item"><span class="platform-icon linux">⌁</span><div><span>LINUX / FILE MANAGER</span><code><%= links.linux %></code></div></div></div>
+                  <% } else { %><p class="muted-note">Set SMB_HOSTNAME to display connection examples.</p><% } %>
+                </div>
+                <div class="rules-block"><div class="subsection-label">CONFIGURED ACCESS RULES <span class="subsection-line"></span></div>
+                  <% if (share.rules.length) { %><dl class="rules-grid"><% share.rules.forEach((rule) => { %><div><dt><%= rule.label %></dt><dd><%= rule.value %></dd></div><% }); %></dl><% } else { %><p class="muted-note">No explicit user rules reported in the effective configuration.</p><% } %>
+                  <p class="rule-caveat">Configured Samba rules only; filesystem ACLs and group membership may also affect access.</p>
+                </div>
+              </div>
+              <aside class="usage-panel">
+                <div class="usage-header"><span class="eyebrow">MOUNT QUOTA VIEW · DF</span><span class="usage-status"><span class="live-dot <%= usage ? '' : 'dot-muted' %>"></span><%= usage ? 'LIVE' : 'UNAVAILABLE' %></span></div>
+                <% if (usage) { %>
+                  <div class="usage-number"><strong><%= formatBytes(usage.usedBytes) %></strong><span>used</span></div>
+                  <progress class="meter" aria-label="Filesystem capacity used" value="<%= percent ?? 0 %>" max="100"><%= percent ?? 0 %>%</progress>
+                  <div class="usage-details"><span><strong><%= percent === null ? '—' : `${percent}%` %></strong> utilized</span><span><%= formatBytes(usage.totalBytes) %> total</span></div>
+                  <div class="available-row"><span>Quota headroom</span><strong><%= formatBytes(usage.availableBytes) %></strong></div>
+                <% } else { %><p class="metric-unavailable"><%= share.filesystem.message %></p><% } %>
+              </aside>
+            </article>
+          <% }); %>
+        </div>
+      <% } %>
+      <section class="footnote"><span class="footnote-mark">i</span><p><strong>About these figures:</strong> Quota headroom is taken from Linux <code>df</code> for each share's configured path. When shares use separate mounts, each is measured independently. These are the mount's effective total/used/available figures, not a direct read of ZFS quota properties. User lists show configured Samba rules only; directory ACLs and group membership may also affect access.</p></section>
+    </main>
+    <footer><span>WORLDDISK <span class="footer-dot">·</span> NAS STATUS</span><span>READ-ONLY MONITOR <span class="footer-dot">·</span> NO CREDENTIALS STORED</span></footer>
+  </div>
+</body>
+</html>
